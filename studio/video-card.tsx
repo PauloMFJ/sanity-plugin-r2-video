@@ -1,7 +1,7 @@
 import { Box, Card, Checkbox, Stack, Text } from "@sanity/ui";
 import type { MouseEvent } from "react";
 import styled from "styled-components";
-import type { LibraryAsset } from "./tool-video-library";
+import type { LibraryVideo } from "./tool-video-library";
 
 /**
  * Folder name in the same shape as an object key - lowercased, punctuation
@@ -22,14 +22,14 @@ const slugify = (name: string) => {
  * `folder/name`, or just the name when there's no folder to show - the video
  * has none, or the grid is already showing one folder.
  */
-const toTitle = (asset: LibraryAsset, isInFolderView: boolean) => {
-	const filename = asset.filename || "Untitled video";
+const toTitle = (video: LibraryVideo, isInFolderView: boolean) => {
+	const filename = video.filename || "Untitled video";
 
-	if (isInFolderView || !asset.folderName) {
+	if (isInFolderView || !video.folderName) {
 		return filename;
 	}
 
-	return `${slugify(asset.folderName)}/${filename}`;
+	return `${slugify(video.folderName)}/${filename}`;
 };
 
 /**
@@ -51,7 +51,7 @@ const SelectableCard = styled(Box)`
 `;
 
 type Props = {
-	asset: LibraryAsset;
+	video: LibraryVideo;
 	isSelected: boolean;
 	isInFolderView: boolean;
 	onToggle: () => void;
@@ -60,7 +60,7 @@ type Props = {
 
 /** One video in the library grid: poster, title, and a checkbox to pick it. */
 export const VideoCard = ({
-	asset,
+	video,
 	isSelected,
 	isInFolderView,
 	onToggle,
@@ -86,7 +86,7 @@ export const VideoCard = ({
 				style={{ position: "absolute", top: 14, left: 14, zIndex: 1 }}
 			>
 				<Checkbox
-					aria-label={`Select ${asset.filename}`}
+					aria-label={`Select ${video.filename}`}
 					checked={isSelected}
 					onChange={onToggle}
 				/>
@@ -104,8 +104,8 @@ export const VideoCard = ({
 					<Box
 						style={{
 							aspectRatio: "16 / 9",
-							backgroundImage: asset.posterUrl
-								? `url(${asset.posterUrl}?w=480&fit=crop&auto=format)`
+							backgroundImage: video.posterUrl
+								? `url(${video.posterUrl}?w=480&fit=crop&auto=format)`
 								: undefined,
 							backgroundPosition: "center",
 							backgroundSize: "cover",
@@ -115,12 +115,12 @@ export const VideoCard = ({
 
 					<Stack gap={2}>
 						<Text size={1} textOverflow="ellipsis" weight="medium">
-							{toTitle(asset, isInFolderView)}
+							{toTitle(video, isInFolderView)}
 						</Text>
 						<Text muted size={1}>
-							{asset.renditions.length} sizes
-							{asset.hasAudio ? " · audio" : ""}
-							{asset.isUsed ? "" : " · unused"}
+							{video.renditions.length} sizes
+							{video.hasAudio ? " · audio" : ""}
+							{video.isUsed ? "" : " · unused"}
 						</Text>
 					</Stack>
 				</Stack>

@@ -34,7 +34,7 @@ type Props = {
 
 /**
  * Everything the upload pipeline recorded, shown rather than edited. Used by
- * the details dialog and by the asset document, so both read the same.
+ * the details dialog and by the video document, so both read the same.
  */
 export const VideoSummary = ({
 	renditions,

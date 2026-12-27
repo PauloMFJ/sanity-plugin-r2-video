@@ -31,7 +31,7 @@ export type R2VideoPoster = {
  * poster lives in Sanity's own image pipeline so it inherits the CDN, the
  * `srcset` helpers and the native preview branch.
  */
-export type R2VideoAsset = {
+export type R2VideoDocument = {
 	_id: string;
 	_type: "r2Video.asset";
 
@@ -124,8 +124,8 @@ export type R2VideoEncodingConfig = {
 /**
  * Options for `r2Video`.
  *
- * Only `endpointUrl`, `token` and `bucketUrl` are required; what every other field
- * falls back to is in `defaults.ts`.
+ * Only `endpointUrl` and `bucketUrl` are required; what every other field falls
+ * back to is in `defaults.ts`.
  */
 export type R2VideoPluginConfig = {
 	/**
@@ -133,13 +133,6 @@ export type R2VideoPluginConfig = {
 	 * holds the R2 binding; the Studio never touches the bucket directly.
 	 */
 	endpointUrl: string;
-
-	/**
-	 * Shared secret the Worker checks. This ships inside the Studio bundle, so
-	 * it gates casual access rather than providing real authentication - pair it
-	 * with the Worker's origin allowlist.
-	 */
-	token: string;
 
 	/**
 	 * Origin the renditions are served from - the bucket's public URL, or the

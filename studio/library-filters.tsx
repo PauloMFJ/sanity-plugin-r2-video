@@ -3,7 +3,7 @@ import { FilterIcon } from "@sanity/icons/Filter";
 import { Box, Button, Label } from "@sanity/ui";
 import { Menu, MenuButton, MenuDivider, MenuItem } from "@sanity/ui/menu";
 import { Fragment } from "react";
-import type { LibraryAsset } from "./tool-video-library";
+import type { LibraryVideo } from "./tool-video-library";
 
 /** What the library can be narrowed by. One option per group at a time. */
 const FILTER_GROUPS = [
@@ -13,12 +13,12 @@ const FILTER_GROUPS = [
 			{
 				key: "foldered",
 				label: "In a folder",
-				test: (asset: LibraryAsset) => Boolean(asset.folder),
+				test: (video: LibraryVideo) => Boolean(video.folder),
 			},
 			{
 				key: "unfoldered",
 				label: "No folder",
-				test: (asset: LibraryAsset) => !asset.folder,
+				test: (video: LibraryVideo) => !video.folder,
 			},
 		],
 	},
@@ -28,12 +28,12 @@ const FILTER_GROUPS = [
 			{
 				key: "used",
 				label: "In use",
-				test: (asset: LibraryAsset) => asset.isUsed,
+				test: (video: LibraryVideo) => video.isUsed,
 			},
 			{
 				key: "unused",
 				label: "Unused",
-				test: (asset: LibraryAsset) => !asset.isUsed,
+				test: (video: LibraryVideo) => !video.isUsed,
 			},
 		],
 	},
@@ -41,9 +41,9 @@ const FILTER_GROUPS = [
 
 const OPTIONS = FILTER_GROUPS.flatMap((group) => group.options);
 
-export const passesFilters = (asset: LibraryAsset, keys: string[]) => {
+export const passesFilters = (video: LibraryVideo, keys: string[]) => {
 	return OPTIONS.every((option) => {
-		return !keys.includes(option.key) || option.test(asset);
+		return !keys.includes(option.key) || option.test(video);
 	});
 };
 

@@ -1,13 +1,13 @@
 import { UploadIcon } from "@sanity/icons/Upload";
 import { Box, Button, Card, Dialog, Flex, Stack, Text } from "@sanity/ui";
 import { canEncodeAudio, canEncodeVideo } from "mediabunny";
-import { type ChangeEvent, useEffect, useRef, useState } from "react";
+import { type ChangeEvent, use, useEffect, useRef, useState } from "react";
 import { useR2VideoClient } from "./config-context";
 import { DropToUpload, useFileDrop } from "./file-drop";
-import { useFolders } from "./folders";
+import { type MediaFolder, resolveFolderPaths } from "./folders";
 import { formatSize, pluralize, toMessage } from "./format";
 import { PreviewEncode } from "./preview-encode";
-import type { R2VideoAsset } from "./types";
+import type { R2VideoDocument } from "./types";
 import { DialogActions, Notice } from "./ui";
 import { UnsupportedBrowser } from "./unsupported-browser";
 import { UploadSettings } from "./upload-settings";
@@ -80,12 +80,15 @@ const toItem = (file: File): QueueItem => ({
 type Props = {
 	folderId: string;
 
+	/** Every media library folder. Suspends until they arrive. */
+	folders: Promise<MediaFolder[]>;
+
 	/** Files dropped onto the library, staged rather than started. */
 	initialFiles?: File[];
 
 	/** Swaps one upload into this video instead of creating new ones. */
-	replacing?: R2VideoAsset;
-	onUploaded: (asset: R2VideoAsset) => void;
+	replacing?: R2VideoDocument;
+	onUploaded: (video: R2VideoDocument) => void;
 	onClose: () => void;
 };
 
@@ -99,13 +102,14 @@ type Props = {
  */
 export const DialogUpload = ({
 	folderId,
+	folders,
 	initialFiles,
 	replacing,
 	onUploaded,
 	onClose,
 }: Props) => {
 	const { config, client } = useR2VideoClient();
-	const { paths } = useFolders();
+	const paths = resolveFolderPaths(use(folders));
 
 	const [canEncode, setCanEncode] = useState<boolean | null>(null);
 	const [canKeepAudio, setCanKeepAudio] = useState(true);
@@ -151,7 +155,7 @@ export const DialogUpload = ({
 			update(item.id, { status: "working", progress: null });
 
 			try {
-				const asset = await uploadVideo({
+				const video = await uploadVideo({
 					client,
 					config,
 					file: item.file,
@@ -163,7 +167,7 @@ export const DialogUpload = ({
 				});
 
 				update(item.id, { status: "done", progress: null });
-				onUploaded(asset);
+				onUploaded(video);
 			} catch (error) {
 				update(item.id, {
 					status: "failed",

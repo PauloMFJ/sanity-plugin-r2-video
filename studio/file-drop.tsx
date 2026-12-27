@@ -3,6 +3,14 @@ import { UploadIcon } from "@sanity/icons/Upload";
 import { Card, Flex, Text } from "@sanity/ui";
 import { type DragEvent, useEffect, useRef, useState } from "react";
 
+/**
+ * Whether a file could be a video. Browsers report no type at all for some, such
+ * as .mkv, so those are let through rather than rejected on a guess.
+ */
+const isPossibleVideo = (type: string) => {
+	return type === "" || type.startsWith("video/");
+};
+
 /** Whether a drag is carrying something this field can actually take. */
 const hasVideoFile = (transfer: DataTransfer) => {
 	return Array.from(transfer.items).some((item) => {
@@ -10,9 +18,7 @@ const hasVideoFile = (transfer: DataTransfer) => {
 			return false;
 		}
 
-		// A drag reports the type but never the name, and some sources report no
-		// type at all. Those are let through rather than rejected on a guess
-		return item.type === "" || item.type.startsWith("video/");
+		return isPossibleVideo(item.type);
 	});
 };
 
@@ -129,7 +135,7 @@ export const useFileDrop = ({ onDrop, isEnabled }: FileDropConfig) => {
 		reset();
 
 		const files = Array.from(event.dataTransfer.files).filter((file) => {
-			return file.type.startsWith("video/");
+			return isPossibleVideo(file.type);
 		});
 
 		if (files.length > 0) {

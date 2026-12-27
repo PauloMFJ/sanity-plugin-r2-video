@@ -7,10 +7,13 @@ export default defineConfig({
 	entry: {
 		"studio/index": "studio/index.ts",
 		"studio/transcode.worker": "studio/transcode.worker.ts",
+		"node/index": "node/index.ts",
 		storage: "storage.ts",
 	},
 	format: ["esm"],
-	dts: true,
+	// Shared chunks land in `dist` itself, which would break that same URL
+	splitting: false,
+	dts: { compilerOptions: { types: ["node", "react", "react-dom"] } },
 	clean: true,
 	treeshake: true,
 	target: "es2022",

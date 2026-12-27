@@ -19,6 +19,8 @@ const USAGE = `
     --name      Worker name                default r2-video
     --account   Cloudflare account id      required
     --bucket    R2 bucket name             required
+    --project   Sanity project id          required
+    --dataset   Sanity dataset             default production
     --origins   Allowed Studio origins     default http://localhost:3333
 `;
 
@@ -70,7 +72,14 @@ const ask = async (rl, question, fallback) => {
  * and the compatibility date are fixed - the Worker source expects them, so
  * asking would only create a way to get them wrong.
  */
-const createConfig = ({ name, accountId, bucket, origins }) => {
+const createConfig = ({
+	name,
+	accountId,
+	bucket,
+	projectId,
+	dataset,
+	origins,
+}) => {
 	return `{
 	"$schema": "./node_modules/wrangler/config-schema.json",
 	"name": ${JSON.stringify(name)},
@@ -88,13 +97,13 @@ const createConfig = ({ name, accountId, bucket, origins }) => {
 	],
 
 	"vars": {
+		// Whose logins to accept: anyone who can add documents to this dataset
+		"SANITY_PROJECT_ID": ${JSON.stringify(projectId)},
+		"SANITY_DATASET": ${JSON.stringify(dataset)},
+
 		// Studio origins allowed to call this Worker, comma separated
 		"ALLOWED_ORIGINS": ${JSON.stringify(origins)}
 	}
-
-	// UPLOAD_TOKEN is set separately, with: wrangler secret put UPLOAD_TOKEN
-	// Not because it's secret - the Studio ships the same value to browsers -
-	// but so it stays out of this file, out of git, and out of deploy logs
 }
 `;
 };
@@ -112,7 +121,7 @@ const setupWorker = async (target, flags) => {
 
 	// Prompt only for what wasn't passed, and only when there's someone to ask
 	const rl =
-		(!flags.account || !flags.bucket) && process.stdin.isTTY
+		(!flags.account || !flags.bucket || !flags.project) && process.stdin.isTTY
 			? createInterface({ input: process.stdin, output: process.stdout })
 			: null;
 
@@ -120,6 +129,8 @@ const setupWorker = async (target, flags) => {
 		name: flags.name ?? (await ask(rl, "Worker name", "r2-video")),
 		accountId: flags.account ?? (await ask(rl, "Cloudflare account id")),
 		bucket: flags.bucket ?? (await ask(rl, "R2 bucket name")),
+		projectId: flags.project ?? (await ask(rl, "Sanity project id")),
+		dataset: flags.dataset ?? (await ask(rl, "Sanity dataset", "production")),
 		origins:
 			flags.origins ??
 			(await ask(rl, "Allowed Studio origins", "http://localhost:3333")),
@@ -129,10 +140,10 @@ const setupWorker = async (target, flags) => {
 		rl.close();
 	}
 
-	if (!answers.accountId || !answers.bucket) {
+	if (!answers.accountId || !answers.bucket || !answers.projectId) {
 		console.error(
-			"\n  An account id and a bucket name are both required." +
-				"\n  Pass --account and --bucket, or run this in a terminal.\n",
+			"\n  A Cloudflare account id, a bucket name and a Sanity project id are required." +
+				"\n  Pass --account, --bucket and --project, or run this in a terminal.\n",
 		);
 		process.exitCode = 1;
 		return;
@@ -153,10 +164,9 @@ const setupWorker = async (target, flags) => {
     1. Install its dependencies there:
          pnpm add sanity-plugin-r2-video
          pnpm add -D wrangler @cloudflare/workers-types
-    2. wrangler secret put UPLOAD_TOKEN --config ${config}
-    3. wrangler deploy --config ${config}
-    4. Pass the deployed URL, the same token, and the bucket's public origin
-       to r2Video() in sanity.config.ts.
+    2. wrangler deploy --config ${config}
+    3. Pass the deployed URL and the bucket's public origin to r2Video() in
+       sanity.config.ts, and set auth: { loginMethod: "token" } beside it.
 `);
 };
 

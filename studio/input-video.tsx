@@ -1,10 +1,12 @@
 import { UploadIcon } from "@sanity/icons/Upload";
 import { Box, Button, Flex, Stack } from "@sanity/ui";
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { type ObjectInputProps, set } from "sanity";
+import { useR2VideoClient } from "./config-context";
 import { DialogUpload } from "./dialog-upload";
 import { DropToUpload, useFileDrop } from "./file-drop";
-import type { R2VideoAsset, R2VideoValue } from "./types";
+import { fetchFolders, type MediaFolder } from "./folders";
+import type { R2VideoDocument, R2VideoValue } from "./types";
 
 /** Reads the folder a field files its uploads under, if it declares one. */
 const readFolder = (options: unknown) => {
@@ -27,38 +29,39 @@ const readFolder = (options: unknown) => {
 export const InputVideo = (props: ObjectInputProps<R2VideoValue>) => {
 	const { onChange, readOnly, renderDefault, schemaType } = props;
 
-	const [isUploadOpen, setIsUploadOpen] = useState(false);
+	const { config, client } = useR2VideoClient();
+
+	// Set while the upload dialog is open, and fetched as it opens
+	const [folders, setFolders] = useState<Promise<MediaFolder[]> | null>(null);
 	const [droppedFiles, setDroppedFiles] = useState<File[]>([]);
 
 	const isDisabled = readOnly === true;
 
 	const closeUpload = () => {
-		setIsUploadOpen(false);
+		setFolders(null);
 		setDroppedFiles([]);
 	};
 
-	const openUpload = () => {
-		setDroppedFiles([]);
-		setIsUploadOpen(true);
-	};
-
-	// Staged rather than started, the same as dropping onto the library. An
-	// encode is minutes of GPU, so it stays behind the dialog's confirm step
-	const dropped = (files: File[]) => {
+	// Dropped files are staged rather than started, the same as dropping onto
+	// the library. An encode is minutes of GPU, so it stays behind the dialog's
+	// confirm step
+	const openUpload = (files: File[]) => {
 		setDroppedFiles(files);
-		setIsUploadOpen(true);
+
+		// Without the list there's no choice of folder, but uploading still works
+		setFolders(fetchFolders(client, config.folders.type).catch(() => []));
 	};
 
 	const { isDragging, isRejected, dropProps } = useFileDrop({
-		onDrop: dropped,
-		isEnabled: !isDisabled && !isUploadOpen,
+		onDrop: openUpload,
+		isEnabled: !isDisabled && !folders,
 	});
 
-	const uploaded = (asset: R2VideoAsset) => {
+	const uploaded = (video: R2VideoDocument) => {
 		onChange(
 			set({
 				_type: "r2Video",
-				asset: { _type: "reference", _ref: asset._id },
+				asset: { _type: "reference", _ref: video._id },
 			}),
 		);
 
@@ -83,17 +86,20 @@ export const InputVideo = (props: ObjectInputProps<R2VideoValue>) => {
 					icon={UploadIcon}
 					mode="ghost"
 					text="Upload"
-					onClick={openUpload}
+					onClick={() => openUpload([])}
 				/>
 			</Flex>
 
-			{isUploadOpen && (
-				<DialogUpload
-					folderId={readFolder(schemaType.options)}
-					initialFiles={droppedFiles}
-					onClose={closeUpload}
-					onUploaded={uploaded}
-				/>
+			{folders && (
+				<Suspense>
+					<DialogUpload
+						folderId={readFolder(schemaType.options)}
+						folders={folders}
+						initialFiles={droppedFiles}
+						onClose={closeUpload}
+						onUploaded={uploaded}
+					/>
+				</Suspense>
 			)}
 		</Stack>
 	);

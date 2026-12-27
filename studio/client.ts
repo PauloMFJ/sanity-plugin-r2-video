@@ -1,3 +1,4 @@
+import type { SanityClient } from "sanity";
 import type { R2VideoPluginConfig } from "./types";
 
 /** What the Worker returns after storing one object. */
@@ -15,8 +16,22 @@ const isUploadedObject = (value: unknown): value is UploadedObject => {
 	);
 };
 
-const authorize = (config: R2VideoPluginConfig) => {
-	return { authorization: `Bearer ${config.token}` };
+/**
+ * The header that proves who's asking: the Sanity login the client already
+ * holds, which the Worker checks with Sanity.
+ *
+ * Throws without one, so call it before anything that can't be undone. A Studio
+ * that logs in with a cookie has none, since scripts can't read the cookie.
+ */
+export const authorize = (client: SanityClient) => {
+	const { token } = client.config();
+	if (!token) {
+		throw new Error(
+			'No Sanity login to send. In the Studio, set `auth: { loginMethod: "token" }` in `sanity.config.ts` and log in again. In a script, use a client with a token.',
+		);
+	}
+
+	return { authorization: `Bearer ${token}` };
 };
 
 const failed = async (response: Response, action: string) => {
@@ -30,6 +45,7 @@ const failed = async (response: Response, action: string) => {
  * routing through the binding keeps credentials out of the Studio entirely.
  */
 export const uploadObject = async (
+	client: SanityClient,
 	config: R2VideoPluginConfig,
 	key: string,
 	body: ArrayBuffer,
@@ -37,7 +53,7 @@ export const uploadObject = async (
 	const response = await fetch(`${config.endpointUrl}/upload`, {
 		method: "POST",
 		headers: {
-			...authorize(config),
+			...authorize(client),
 			"content-type": "video/mp4",
 			"x-object-key": key,
 		},
@@ -68,7 +84,10 @@ const isKeyPage = (
 };
 
 /** Every key in the bucket, following pagination to the end. */
-export const listObjects = async (config: R2VideoPluginConfig) => {
+export const listObjects = async (
+	client: SanityClient,
+	config: R2VideoPluginConfig,
+) => {
 	const keys: string[] = [];
 	let cursor: string | null = null;
 
@@ -76,7 +95,7 @@ export const listObjects = async (config: R2VideoPluginConfig) => {
 		const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
 
 		const response = await fetch(`${config.endpointUrl}/files${query}`, {
-			headers: authorize(config),
+			headers: authorize(client),
 		});
 
 		if (!response.ok) {
@@ -97,6 +116,7 @@ export const listObjects = async (config: R2VideoPluginConfig) => {
 
 /** Removes stored objects. Batched - R2 deletes many keys in one call. */
 export const deleteObjects = async (
+	client: SanityClient,
 	config: R2VideoPluginConfig,
 	keys: string[],
 ) => {
@@ -106,7 +126,7 @@ export const deleteObjects = async (
 
 	const response = await fetch(`${config.endpointUrl}/files`, {
 		method: "DELETE",
-		headers: { ...authorize(config), "content-type": "application/json" },
+		headers: { ...authorize(client), "content-type": "application/json" },
 		body: JSON.stringify({ keys }),
 	});
 

@@ -1,4 +1,4 @@
-import type { TranscodeOptions } from "./transcode.worker";
+import type { TranscodeOptions } from "./transcode-file";
 import type { R2VideoPluginConfig } from "./types";
 
 type WithNested = {

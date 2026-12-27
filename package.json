@@ -26,6 +26,10 @@
 			"types": "./dist/studio/index.d.ts",
 			"default": "./dist/studio/index.js"
 		},
+		"./node": {
+			"types": "./dist/node/index.d.ts",
+			"default": "./dist/node/index.js"
+		},
 		"./storage": {
 			"types": "./dist/storage.d.ts",
 			"default": "./dist/storage.js"
@@ -52,15 +56,16 @@
 	"scripts": {
 		"build": "tsup",
 		"dev": "tsup --watch",
-		"type-check": "tsc --noEmit -p studio/tsconfig.json && tsc --noEmit -p worker/tsconfig.check.json",
+		"type-check": "tsc --noEmit -p studio/tsconfig.json && tsc --noEmit -p node/tsconfig.json && tsc --noEmit -p worker/tsconfig.check.json",
 		"prepublishOnly": "pnpm run type-check && pnpm run build",
 		"setup:worker": "node bin/cli.js setup worker"
 	},
 	"dependencies": {
-		"mediabunny": "^1.55.4"
+		"mediabunny": "^1.66.8"
 	},
 	"peerDependencies": {
 		"@cloudflare/workers-types": "^5",
+		"@mediabunny/server": "^1.66.8",
 		"@sanity/icons": "^5",
 		"@sanity/ui": "^4 || ^5",
 		"react": "^19",
@@ -71,12 +76,17 @@
 	"peerDependenciesMeta": {
 		"@cloudflare/workers-types": {
 			"optional": true
+		},
+		"@mediabunny/server": {
+			"optional": true
 		}
 	},
 	"devDependencies": {
 		"@cloudflare/workers-types": "^5",
+		"@mediabunny/server": "^1",
 		"@sanity/icons": "^5",
 		"@sanity/ui": "^4",
+		"@types/node": "^22",
 		"@types/react": "^19",
 		"@types/react-dom": "^19",
 		"react": "^19",

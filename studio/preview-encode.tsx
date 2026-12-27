@@ -7,7 +7,7 @@ import {
 	toMessage,
 } from "./format";
 import { transcodeVideo } from "./transcode";
-import type { TranscodeOptions } from "./transcode.worker";
+import type { TranscodeOptions } from "./transcode-file";
 import { Loading, Notice } from "./ui";
 
 export type EncodePreview = {

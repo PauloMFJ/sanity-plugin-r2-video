@@ -2,22 +2,22 @@ import { Card, Dialog, Stack, Text } from "@sanity/ui";
 import { useEffect, useState } from "react";
 import { useR2VideoClient } from "./config-context";
 import {
-	deleteVideoAsset,
+	deleteVideo,
 	findReferencingDocuments,
 	type ReferencingDocument,
 } from "./delete-video";
 import { formatSize, pluralize, toMessage, totalSize } from "./format";
-import type { R2VideoAsset } from "./types";
+import type { R2VideoDocument } from "./types";
 import { DialogActions, Loading, Notice } from "./ui";
 
 /** One video that can't go, and what still points at it. */
 type Blocked = {
-	asset: R2VideoAsset;
+	video: R2VideoDocument;
 	documents: ReferencingDocument[];
 };
 
 type Props = {
-	assets: R2VideoAsset[];
+	videos: R2VideoDocument[];
 	onDeleted: () => void;
 	onClose: () => void;
 };
@@ -27,7 +27,7 @@ type Props = {
  * exactly what goes: every rendition, the bytes they add up to, and any
  * document that would break - which blocks the delete outright.
  */
-export const DialogDelete = ({ assets, onDeleted, onClose }: Props) => {
+export const DialogDelete = ({ videos, onDeleted, onClose }: Props) => {
 	const { config, client } = useR2VideoClient();
 
 	const [blocked, setBlocked] = useState<Blocked[] | null>(null);
@@ -36,9 +36,9 @@ export const DialogDelete = ({ assets, onDeleted, onClose }: Props) => {
 
 	useEffect(() => {
 		Promise.all(
-			assets.map(async (asset) => ({
-				asset,
-				documents: await findReferencingDocuments(client, asset._id),
+			videos.map(async (video) => ({
+				video,
+				documents: await findReferencingDocuments(client, video._id),
 			})),
 		)
 			.then((checked) => {
@@ -47,7 +47,7 @@ export const DialogDelete = ({ assets, onDeleted, onClose }: Props) => {
 			.catch(() => {
 				setError("Could not check which documents use these videos.");
 			});
-	}, [client, assets]);
+	}, [client, videos]);
 
 	const confirmed = async () => {
 		setIsDeleting(true);
@@ -56,8 +56,8 @@ export const DialogDelete = ({ assets, onDeleted, onClose }: Props) => {
 		try {
 			// One at a time: each delete is four ordered steps across Sanity and
 			// R2, and a failure part-way should stop the rest
-			for (const asset of assets) {
-				await deleteVideoAsset(client, config, asset);
+			for (const video of videos) {
+				await deleteVideo(client, config, video);
 			}
 
 			onDeleted();
@@ -68,12 +68,12 @@ export const DialogDelete = ({ assets, onDeleted, onClose }: Props) => {
 	};
 
 	const isBlocked = blocked !== null && blocked.length > 0;
-	const renditions = assets.flatMap((asset) => asset.renditions);
-	const isOne = assets.length === 1;
+	const renditions = videos.flatMap((video) => video.renditions);
+	const isOne = videos.length === 1;
 
 	return (
 		<Dialog
-			header={isOne ? "Delete video" : `Delete ${assets.length} videos`}
+			header={isOne ? "Delete video" : `Delete ${videos.length} videos`}
 			id="r2-video-delete"
 			width={1}
 			onClose={isDeleting ? undefined : onClose}
@@ -92,7 +92,7 @@ export const DialogDelete = ({ assets, onDeleted, onClose }: Props) => {
 			<Card padding={4}>
 				<Stack gap={4}>
 					<Text size={1}>
-						{isOne ? assets[0].filename : pluralize(assets.length, "video")} -{" "}
+						{isOne ? videos[0].filename : pluralize(videos.length, "video")} -{" "}
 						{pluralize(renditions.length, "rendition")},{" "}
 						{formatSize(totalSize(renditions))}, plus{" "}
 						{isOne ? "its poster" : "their posters"}.
@@ -110,8 +110,8 @@ export const DialogDelete = ({ assets, onDeleted, onClose }: Props) => {
 								</Text>
 
 								{blocked.map((entry) => (
-									<Text key={entry.asset._id} muted size={1}>
-										{!isOne && `${entry.asset.filename}: `}
+									<Text key={entry.video._id} muted size={1}>
+										{!isOne && `${entry.video.filename}: `}
 										{entry.documents
 											.map((document) => document.title || document._id)
 											.join(", ")}

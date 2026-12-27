@@ -30,7 +30,7 @@ That means no encoding service, no per-minute bill, and no R2 credentials outsid
 - Sanity Studio v6, React 19, `@sanity/ui` v4 or v5, `@sanity/icons` v5 and `styled-components` v6
 - Node 20 or later
 - A Cloudflare account with R2 enabled
-- Chrome to upload. Encoding needs WebCodecs h264, which Safari doesn't reliably provide, so the Studio checks for it and says so before anything encodes. Playback works everywhere.
+- Chrome to upload from the Studio. Encoding needs WebCodecs h264, which Safari doesn't reliably provide, so the Studio checks for it and says so before anything encodes. Playback works everywhere.
 
 ## Installation
 
@@ -62,23 +62,19 @@ The Worker owns the R2 binding. To generate one:
 npx sanity-plugin-r2-video setup worker
 ```
 
-It asks for a Worker name, your Cloudflare account id, the bucket name, and the Studio origins allowed to call it. Pass `--name`, `--account`, `--bucket` and `--origins` to skip the prompts.
+It asks for a Worker name, your Cloudflare account id, the bucket name, your Sanity project id and dataset, and the Studio origins allowed to call it. Pass `--name`, `--account`, `--bucket`, `--project`, `--dataset` and `--origins` to skip the prompts.
 
 This writes `r2-video-worker/`, or a directory you pass, containing a `wrangler.jsonc`, a `tsconfig.json` and an entry point that re-exports this package's handler. Upgrading the package upgrades the deployed Worker.
 
 ### 3. Deploy the Worker
 
-Install its dependencies, generate a shared secret, then deploy:
+Install its dependencies, then deploy:
 
 ```bash
 npm i sanity-plugin-r2-video
 npm i -D wrangler @cloudflare/workers-types
-openssl rand -base64 32
-wrangler secret put UPLOAD_TOKEN --config r2-video-worker/wrangler.jsonc
 wrangler deploy --config r2-video-worker/wrangler.jsonc
 ```
-
-Keep the generated secret, as the Studio needs the same value in the next step.
 
 **Note**: `--origins` defaults to `http://localhost:3333`. When you deploy the Studio, add its production origin to `ALLOWED_ORIGINS` in `wrangler.jsonc` and deploy the Worker again, or requests from it get a `403`.
 
@@ -89,15 +85,17 @@ Keep the generated secret, as the Studio needs the same value in the next step.
 import { r2Video } from "sanity-plugin-r2-video/studio";
 
 export default defineConfig({
+  auth: { loginMethod: "token" },
   plugins: [
     r2Video({
       endpointUrl: "https://….workers.dev", // Worker you deployed
-      token: "…",                           // UPLOAD_TOKEN you generated
       bucketUrl: "https://….r2.dev",        // bucket's public origin
     }),
   ],
 });
 ```
+
+`loginMethod: "token"` lets the plugin send your Sanity login to the Worker, which [checks it](#security) before storing anything. You'll need to log in to the Studio again after adding it.
 
 This registers an `r2Video.asset` document type, an `r2Video` field type, and an **R2 Video** tool.
 
@@ -133,6 +131,38 @@ Videos live in the **R2 Video** tool.
 
 Inside a document, an `r2Video` field picks from the library, or uploads from its button or a file dropped onto it, without leaving the page.
 
+### Uploading from Node
+
+For scripts and imports, `sanity-plugin-r2-video/node` does what the tool does, without opening the Studio. It needs Node 22.18 or later and Mediabunny's server package, which gives Node the codecs a browser has built in:
+
+```bash
+npm i -D @mediabunny/server
+```
+
+Run your script with `sanity exec --with-user-token`, or pass any client whose token can write:
+
+```ts
+import { getCliClient } from "sanity/cli";
+import { deleteVideo, uploadVideo } from "sanity-plugin-r2-video/node";
+
+const client = getCliClient();
+const config = { endpointUrl, bucketUrl }; // same as r2Video()
+
+const video = await uploadVideo({ client, config, path: "clips/intro.mp4" });
+const isDeleted = await deleteVideo({ client, config, id: video._id });
+```
+
+| `uploadVideo` option     | Notes                                                                                        |
+| ------------------------ | -------------------------------------------------------------------------------------------- |
+| **path**                 | **Required**. The video to upload. Its name, less the extension, becomes the video's.        |
+| **folderId**             | Media library folder to file it under.                                                       |
+| **keepAudio**            | Off by default.                                                                              |
+| **progressed**           | Called with the stage and progress as it goes.                                               |
+
+It runs the same [encoding steps](#encoding) as the Studio at the same `quality`. FFmpeg does the encoding rather than the browser, so file sizes differ slightly, and the poster is a PNG. Upload one video at a time, since each uses the whole encoder.
+
+`deleteVideo` removes the document, poster and renditions, and resolves with `false`, deleting nothing, if a document or draft still uses the video.
+
 ### Playing video on your site
 
 A field stores a reference and nothing else, so the same video can be used on many documents without encoding it twice:
@@ -144,7 +174,7 @@ A field stores a reference and nothing else, so the same video can be used on ma
 Follow that reference for an `r2Video.asset` document. It holds metadata only, as the MP4s are in R2 and the poster is a normal Sanity image asset:
 
 ```ts
-type R2VideoAsset = {
+type R2VideoDocument = {
   _id: string;
   _type: "r2Video.asset";
   filename: string;                        // display name, safe to change
@@ -189,7 +219,6 @@ const src = `${bucketUrl}/${resolveRenditionPath(id, 720)}`;
 | Property           | Type      | Default              | Notes                                                                                          |
 | ------------------ | --------- | -------------------- | ---------------------------------------------------------------------------------------------- |
 | **endpointUrl**    | `string`  | undefined            | **Required**. Origin of the deployed Worker. The Studio never touches the bucket directly.     |
-| **token**          | `string`  | undefined            | **Required**. Shared secret, matching the Worker's `UPLOAD_TOKEN`.                             |
 | **bucketUrl**      | `string`  | undefined            | **Required**. Public origin renditions are served from. No document stores an origin.          |
 | **apiVersion**     | `string`  | `"2024-01-01"`       | Sanity API version the plugin's own queries and mutations run against.                          |
 | **tool**           | `object`  | `{ name: "r2-video", title: "R2 Video" }` | Name and title of the Studio tool.                                         |
@@ -217,7 +246,7 @@ Studio ──encoded renditions──▶ Worker ──binding──▶ R2 bucket
 
 ### Encoding
 
-Encoding runs in a Web Worker in the editor's browser. [Mediabunny](https://mediabunny.dev) drives the browser's WebCodecs decoder and encoder.
+In the Studio, encoding runs in a Web Worker in the editor's browser. [Mediabunny](https://mediabunny.dev) drives the browser's WebCodecs decoder and encoder.
 
 1. **Read** the video's size, duration, codec, and whether it has audio.
 2. **Measure the frame rate** from the most common gap between frames, so 29.97 stays 29.97. A screen recording reads as its real rate, such as 60, not its lower average.
@@ -236,7 +265,9 @@ Every tier encodes from the source, so none is a copy of another's compression. 
 
 The Worker holds the only R2 binding, so **no R2 credentials exist outside Cloudflare**. Renditions are sent as plain request bodies, which means nothing is signed and the bucket needs no CORS policy.
 
-`UPLOAD_TOKEN` ships inside the Studio bundle, because the browser is what uploads. **Anyone who can load the Studio can read it.** The Worker's origin allowlist stops other websites uploading through a visitor's browser, but a script can send any `Origin` header, so anyone with the token can write to the bucket. Put Cloudflare Access in front of the Worker if you need real authentication.
+Every request carries the caller's own Sanity login. Before touching the bucket, the Worker asks Sanity whether that login can add an `r2Video.asset` to your project, as a dry run that writes nothing. **Only people and tokens that can already add videos in Sanity can upload, list or delete files**, and there's no shared secret to leak or rotate.
+
+`loginMethod: "token"` keeps the login in the browser's `localStorage`, where Sanity's default uses a cookie when it can. Scripts can't read that cookie, so there would be nothing to send. `ALLOWED_ORIGINS` limits which websites can call the Worker from a browser.
 
 ### Keys
 
@@ -275,19 +306,24 @@ A closed tab or a crash skips rollback, and encoded renditions live only in memo
 
 ### Entry points
 
-Three, so a consumer imports only what it needs:
+Four, so a consumer imports only what it needs:
 
 | Import                                | Contains           | Depends on                        |
 | ------------------------------------- | ------------------ | --------------------------------- |
 | `sanity-plugin-r2-video/studio`       | The Sanity plugin  | `sanity`, `react`, `@sanity/ui`, `mediabunny` |
+| `sanity-plugin-r2-video/node`         | Uploading and deleting from scripts | `mediabunny`, `@mediabunny/server` |
 | `sanity-plugin-r2-video/worker`       | The endpoint       | `@cloudflare/workers-types`       |
 | `sanity-plugin-r2-video/storage`      | Where files live   | Nothing                           |
 
 ## Limitations
 
-- **Uploading needs WebCodecs encoding.** Chrome can encode h264 and Safari doesn't reliably. The Studio checks `canEncodeVideo` for `videoCodec` rather than sniffing the browser.
+- **Uploading from the Studio needs WebCodecs encoding.** Chrome can encode h264 and Safari doesn't reliably. The Studio checks `canEncodeVideo` for `videoCodec` rather than sniffing the browser.
 - **Keeping audio needs WebCodecs encoding of `audioCodec`.** Where the browser can't, the Keep audio setting is disabled and audio is dropped.
 - **100 MB per rendition.** Each MP4 is uploaded as a single request body. The source file can be much larger, but any one tier over 100 MB is rejected with a `413`, so lower `quality` or drop the tallest tier.
+
+## Upgrading
+
+See the [migration guide](MIGRATION_GUIDE.md).
 
 ## Contributing
 

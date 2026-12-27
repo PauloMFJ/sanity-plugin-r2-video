@@ -1,11 +1,11 @@
 import type { SanityClient } from "sanity";
 import { deleteObjects } from "./client";
 import type { ResolvedR2VideoConfig } from "./defaults";
-import type { R2VideoAsset } from "./types";
+import type { R2VideoDocument } from "./types";
 
 /** What an upload produces, and what a replacement swaps in. */
-export type VideoAssetFields = Pick<
-	R2VideoAsset,
+export type VideoFields = Pick<
+	R2VideoDocument,
 	"poster" | "duration" | "frameRate" | "hasAudio" | "renditions" | "uploadedAt"
 >;
 
@@ -53,13 +53,13 @@ const QUERY_POSTER_REFERENCES = `*[references($posterId) && !(_id in $ownIds)]`;
  * keeps its id, so everything referencing the video shows the new one without
  * being touched. References to the old poster are repointed to the new poster.
  */
-export const swapVideoAsset = async (
+export const swapVideo = async (
 	client: SanityClient,
-	asset: R2VideoAsset,
-	fields: VideoAssetFields,
-): Promise<R2VideoAsset> => {
-	const draftId = `drafts.${asset._id}`;
-	const oldPosterId = asset.poster?.asset?._ref;
+	video: R2VideoDocument,
+	fields: VideoFields,
+): Promise<R2VideoDocument> => {
+	const draftId = `drafts.${video._id}`;
+	const oldPosterId = video.poster?.asset?._ref;
 	const newPosterId = fields.poster.asset._ref;
 
 	const [draft, posterReferrers] = await Promise.all([
@@ -67,7 +67,7 @@ export const swapVideoAsset = async (
 		oldPosterId
 			? client.fetch<Record<string, unknown>[]>(QUERY_POSTER_REFERENCES, {
 					posterId: oldPosterId,
-					ownIds: [asset._id, draftId],
+					ownIds: [video._id, draftId],
 				})
 			: Promise.resolve([]),
 	]);
@@ -77,7 +77,7 @@ export const swapVideoAsset = async (
 
 	let transaction = client
 		.transaction()
-		.patch(asset._id, (patch) => patch.set(fields).unset(stale));
+		.patch(video._id, (patch) => patch.set(fields).unset(stale));
 
 	// An unpublished edit would restore the old renditions when published
 	if (draft) {
@@ -104,7 +104,7 @@ export const swapVideoAsset = async (
 
 	await transaction.commit();
 
-	return { ...asset, ...fields };
+	return { ...video, ...fields };
 };
 
 /**
@@ -115,10 +115,10 @@ export const swapVideoAsset = async (
 export const discardReplaced = async (
 	client: SanityClient,
 	config: ResolvedR2VideoConfig,
-	asset: R2VideoAsset,
+	video: R2VideoDocument,
 ) => {
-	const oldPosterId = asset.poster?.asset?._ref;
-	const keys = (asset.renditions ?? []).map((rendition) => rendition.key);
+	const oldPosterId = video.poster?.asset?._ref;
+	const keys = (video.renditions ?? []).map((rendition) => rendition.key);
 
 	if (oldPosterId) {
 		try {
@@ -130,7 +130,7 @@ export const discardReplaced = async (
 
 	if (keys.length > 0) {
 		try {
-			await deleteObjects(config, keys);
+			await deleteObjects(client, config, keys);
 		} catch (error) {
 			console.warn("Could not remove the replaced renditions.", error);
 		}

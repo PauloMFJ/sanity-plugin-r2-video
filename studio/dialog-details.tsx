@@ -12,15 +12,21 @@ import {
 } from "@sanity/ui";
 import { useState } from "react";
 import { useR2VideoClient } from "./config-context";
-import { useFolders } from "./folders";
+import type { FolderPath } from "./folders";
 import { toMessage } from "./format";
-import type { LibraryAsset } from "./tool-video-library";
+import type { LibraryVideo } from "./tool-video-library";
 import { DialogActions, Field, Notice } from "./ui";
 import { VideoPreview } from "./video-preview";
 import { VideoSummary } from "./video-summary";
 
 type Props = {
-	asset: LibraryAsset;
+	video: LibraryVideo;
+
+	/**
+	 * Every folder, not just the ones already holding video - the point of
+	 * changing folder is often to move something somewhere new.
+	 */
+	folderPaths: FolderPath[];
 	onChanged: () => void;
 	onDelete: () => void;
 	onReplace: () => void;
@@ -29,7 +35,8 @@ type Props = {
 
 /** Everything the pipeline recorded about one video, including every rendition. */
 export const DialogDetails = ({
-	asset,
+	video,
+	folderPaths,
 	onChanged,
 	onDelete,
 	onReplace,
@@ -37,13 +44,10 @@ export const DialogDetails = ({
 }: Props) => {
 	const { client } = useR2VideoClient();
 
-	// Every folder, not just the ones already holding video - the point of
-	// changing folder is often to move something somewhere new
-	const { paths } = useFolders();
 	const [folderId, setFolderId] = useState(
-		asset.folder ? asset.folder._ref : "",
+		video.folder ? video.folder._ref : "",
 	);
-	const [filename, setFilename] = useState(asset.filename);
+	const [filename, setFilename] = useState(video.filename);
 	const [isSaving, setIsSaving] = useState(false);
 	const [isFlagged, setIsFlagged] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -51,17 +55,17 @@ export const DialogDetails = ({
 	// A document the upload pipeline never finished writing. There is nothing to
 	// play, nothing to rename that matters, and no objects behind it - the only
 	// useful action is removing it
-	const isBroken = asset.renditions.length === 0;
+	const isBroken = video.renditions.length === 0;
 
 	const trimmed = filename.trim();
-	const savedFolderId = asset.folder ? asset.folder._ref : "";
+	const savedFolderId = video.folder ? video.folder._ref : "";
 
-	const isRenamed = trimmed.length > 0 && trimmed !== asset.filename;
+	const isRenamed = trimmed.length > 0 && trimmed !== video.filename;
 	const isMoved = folderId !== savedFolderId;
 	const isDirty = isRenamed || isMoved;
 
 	const reset = () => {
-		setFilename(asset.filename);
+		setFilename(video.filename);
 		setFolderId(savedFolderId);
 		setIsFlagged(false);
 	};
@@ -109,7 +113,7 @@ export const DialogDetails = ({
 		}
 
 		try {
-			let mutation = client.patch(asset._id);
+			let mutation = client.patch(video._id);
 
 			if (Object.keys(changes).length > 0) {
 				mutation = mutation.set(changes);
@@ -131,7 +135,7 @@ export const DialogDetails = ({
 
 	return (
 		<Dialog
-			header={asset.filename || "Untitled video"}
+			header={video.filename || "Untitled video"}
 			id="r2-video-details"
 			width={1}
 			onClickOutside={attemptClose}
@@ -184,8 +188,8 @@ export const DialogDetails = ({
 				) : (
 					<Stack gap={5}>
 						<VideoPreview
-							renditions={asset.renditions}
-							posterUrl={asset.posterUrl}
+							renditions={video.renditions}
+							posterUrl={video.posterUrl}
 						/>
 
 						<Flex gap={3}>
@@ -214,7 +218,7 @@ export const DialogDetails = ({
 										onChange={(event) => setFolderId(event.currentTarget.value)}
 									>
 										<option value="">No folder</option>
-										{paths.map((entry) => (
+										{folderPaths.map((entry) => (
 											<option key={entry.id} value={entry.id}>
 												{entry.path}
 											</option>
@@ -233,11 +237,11 @@ export const DialogDetails = ({
 						{error && <Notice tone="critical">{error}</Notice>}
 
 						<VideoSummary
-							duration={asset.duration}
-							frameRate={asset.frameRate}
-							hasAudio={asset.hasAudio}
-							renditions={asset.renditions}
-							uploadedAt={asset.uploadedAt}
+							duration={video.duration}
+							frameRate={video.frameRate}
+							hasAudio={video.hasAudio}
+							renditions={video.renditions}
+							uploadedAt={video.uploadedAt}
 						/>
 					</Stack>
 				)}

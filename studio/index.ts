@@ -1,7 +1,7 @@
 export { resolveRenditionPath } from "../storage";
 export type { ResolvedR2VideoConfig } from "./defaults";
 export type { ReferencingDocument } from "./delete-video";
-export { deleteVideoAsset, findReferencingDocuments } from "./delete-video";
+export { deleteVideo, findReferencingDocuments } from "./delete-video";
 export {
 	fetchFolders,
 	type MediaFolder,
@@ -9,10 +9,10 @@ export {
 	resolveFolderPaths,
 } from "./folders";
 export { r2Video } from "./plugin";
-export { createVideoAssetSchema, SCHEMA_R2_VIDEO } from "./schema-video";
-export type { TranscodeOptions } from "./transcode.worker";
+export { createVideoSchema, SCHEMA_R2_VIDEO } from "./schema-video";
+export type { TranscodeOptions } from "./transcode-file";
 export type {
-	R2VideoAsset,
+	R2VideoDocument,
 	R2VideoEncodingConfig,
 	R2VideoFieldOptions,
 	R2VideoPluginConfig,

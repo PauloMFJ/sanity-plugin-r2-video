@@ -45,7 +45,7 @@ export const findOrphans = async (
 	);
 
 	const [stored, liveKeys, posterIds] = await Promise.all([
-		listObjects(config),
+		listObjects(client, config),
 		client.fetch<string[]>(QUERY_LIVE_KEYS),
 		folderId
 			? client.fetch<string[]>(QUERY_ORPHAN_POSTERS, { folderId })
@@ -70,7 +70,7 @@ export const removeOrphans = async (
 	config: ResolvedR2VideoConfig,
 	orphans: Orphans,
 ) => {
-	await deleteObjects(config, orphans.keys);
+	await deleteObjects(client, config, orphans.keys);
 
 	for (const posterId of orphans.posterIds) {
 		try {

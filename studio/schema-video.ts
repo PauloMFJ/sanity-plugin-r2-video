@@ -2,7 +2,7 @@ import { defineField, defineType } from "sanity";
 import type { ResolvedR2VideoConfig } from "./defaults";
 import { formatSize } from "./format";
 import { InputVideo } from "./input-video";
-import { InputVideoAsset } from "./input-video-asset";
+import { InputVideoDocument } from "./input-video-document";
 
 /**
  * The library document. Everything but `filename` and `folder` is written by the
@@ -10,7 +10,7 @@ import { InputVideoAsset } from "./input-video-asset";
  * correct by hand, and a stale `renditions` entry would point at an object that
  * isn't in the bucket.
  */
-export const createVideoAssetSchema = (config: ResolvedR2VideoConfig) => {
+export const createVideoSchema = (config: ResolvedR2VideoConfig) => {
 	return defineType({
 		title: "Video",
 		name: "r2Video.asset",
@@ -20,7 +20,7 @@ export const createVideoAssetSchema = (config: ResolvedR2VideoConfig) => {
 		// assets do. A draft would list twice in the library, and publishing one
 		// later would undo a rename or bring back replaced renditions
 		liveEdit: true,
-		components: { input: InputVideoAsset },
+		components: { input: InputVideoDocument },
 		fields: [
 			defineField({
 				title: "Filename",

@@ -73,10 +73,10 @@ const isBoolean = (value: unknown): value is boolean =>
 const isString = (value: unknown): value is string => typeof value === "string";
 
 /**
- * Makes the asset document read like the details dialog: a working player, the
+ * Makes the video document read like the details dialog: a working player, the
  * two fields worth editing, then the pipeline's own record of the upload.
  */
-export const InputVideoAsset = (props: ObjectInputProps) => {
+export const InputVideoDocument = (props: ObjectInputProps) => {
 	const renditions = readRenditions(props.value);
 
 	// Only the editable fields reach the default form. Filtering members rather

@@ -2,12 +2,12 @@ import { PlayIcon } from "@sanity/icons/Play";
 import { definePlugin } from "sanity";
 import { R2VideoConfigProvider } from "./config-context";
 import { resolveConfig } from "./defaults";
-import { createVideoAssetSchema, SCHEMA_R2_VIDEO } from "./schema-video";
+import { createVideoSchema, SCHEMA_R2_VIDEO } from "./schema-video";
 import { ToolVideoLibrary } from "./tool-video-library";
 import type { R2VideoPluginConfig } from "./types";
 
 /**
- * The Sanity plugin for R2 Video. Provides a video asset type, a reference
+ * The Sanity plugin for R2 Video. Provides a video document type, a reference
  * field to it, and a tool for managing videos.
  */
 export const r2Video = definePlugin<R2VideoPluginConfig>((options) => {
@@ -19,7 +19,7 @@ export const r2Video = definePlugin<R2VideoPluginConfig>((options) => {
 		name: "r2-video",
 
 		schema: {
-			types: [createVideoAssetSchema(resolvedConfig), SCHEMA_R2_VIDEO],
+			types: [createVideoSchema(resolvedConfig), SCHEMA_R2_VIDEO],
 		},
 
 		studio: {

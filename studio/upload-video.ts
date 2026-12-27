@@ -1,16 +1,12 @@
 import type { SanityClient } from "sanity";
 import { resolveRenditionPath } from "../storage";
-import { deleteObjects, uploadObject } from "./client";
+import { authorize, deleteObjects, uploadObject } from "./client";
 import type { ResolvedR2VideoConfig } from "./defaults";
 import { resolvePosterFolder } from "./folders";
-import {
-	discardReplaced,
-	swapVideoAsset,
-	type VideoAssetFields,
-} from "./replace-video";
+import { discardReplaced, swapVideo, type VideoFields } from "./replace-video";
 import { transcodeVideo } from "./transcode";
-import type { TranscodeOptions } from "./transcode.worker";
-import type { R2VideoAsset, R2VideoRendition } from "./types";
+import type { TranscodeOptions } from "./transcode-file";
+import type { R2VideoDocument, R2VideoRendition } from "./types";
 
 export type UploadStage = "encoding" | "storing" | "saving";
 
@@ -33,8 +29,11 @@ export type UploadRequest = {
 	encoding: TranscodeOptions;
 
 	/** An existing video to swap this upload into, instead of creating one. */
-	replacing?: R2VideoAsset;
+	replacing?: R2VideoDocument;
 	progressed: (progress: UploadProgress) => void;
+
+	/** What encodes the file. Defaults to the Studio's Web Worker. */
+	transcode?: typeof transcodeVideo;
 };
 
 /**
@@ -84,7 +83,7 @@ const rollback = async (
 	written: Written,
 ) => {
 	try {
-		await deleteObjects(config, written.keys);
+		await deleteObjects(client, config, written.keys);
 	} catch (error) {
 		console.warn("Could not remove stored renditions after a failure.", error);
 	}
@@ -103,7 +102,7 @@ const rollback = async (
 /**
  * Encodes a source into the full ladder, stores every rendition in R2, puts the
  * poster through Sanity's own image pipeline, and writes the document that ties
- * them together. Resolves with the created asset.
+ * them together. Resolves with the created video.
  *
  * The document is written last on purpose, so a failure can never leave a video
  * in the library pointing at files that aren't there. Everything created before
@@ -118,23 +117,29 @@ export const uploadVideo = async ({
 	encoding,
 	replacing,
 	progressed,
-}: UploadRequest): Promise<R2VideoAsset> => {
+	transcode = transcodeVideo,
+}: UploadRequest): Promise<R2VideoDocument> => {
 	const name = dropExtension(file.name);
 
-	const encoded = await transcodeVideo(
+	// Before encoding, which can take minutes
+	authorize(client);
+
+	const encoded = await transcode(
 		{ file, keepAudio, options: encoding },
 		(progress, label) => progressed({ stage: "encoding", progress, label }),
 	);
 
 	// Tracked from here on, because from here on there is something to undo
 	const written: Written = { posterId: null, keys: [] };
-	let saved: R2VideoAsset;
+	let saved: R2VideoDocument;
 
 	try {
 		progressed({ stage: "storing", progress: 0, label: "poster" });
 
+		// "image/jpeg" from the Studio, "image/png" from Node
+		const [, posterExtension] = encoded.poster.type.split("/");
 		const poster = await client.assets.upload("image", encoded.poster, {
-			filename: `${name}.jpg`,
+			filename: `${name}.${posterExtension}`,
 		});
 
 		written.posterId = poster._id;
@@ -173,7 +178,12 @@ export const uploadVideo = async ({
 		// still in flight and about to store an object it would miss
 		const results = await Promise.allSettled(
 			encoded.renditions.map(async (rendition, index) => {
-				const stored = await uploadObject(config, keys[index], rendition.data);
+				const stored = await uploadObject(
+					client,
+					config,
+					keys[index],
+					rendition.data,
+				);
 
 				storedCount += 1;
 				progressed({
@@ -206,7 +216,7 @@ export const uploadVideo = async ({
 
 		progressed({ stage: "saving", progress: 1, label: name });
 
-		const fields: VideoAssetFields = {
+		const fields: VideoFields = {
 			poster: {
 				_type: "image",
 				asset: { _type: "reference", _ref: poster._id },
@@ -219,8 +229,8 @@ export const uploadVideo = async ({
 		};
 
 		saved = replacing
-			? await swapVideoAsset(client, replacing, fields)
-			: await client.create<Omit<R2VideoAsset, "_id">>({
+			? await swapVideo(client, replacing, fields)
+			: await client.create<Omit<R2VideoDocument, "_id">>({
 					_type: "r2Video.asset",
 					filename: name,
 					...(folderId && {

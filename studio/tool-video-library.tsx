@@ -11,7 +11,7 @@ import {
 	Text,
 	TextInput,
 } from "@sanity/ui";
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, startTransition, use, useState } from "react";
 import { useR2VideoClient } from "./config-context";
 import { DialogDelete } from "./dialog-delete";
 import { DialogDetails } from "./dialog-details";
@@ -23,7 +23,7 @@ import { fetchFolders, type MediaFolder, resolveFolderPaths } from "./folders";
 import { toMessage } from "./format";
 import { LibraryFilters, passesFilters, toggleFilter } from "./library-filters";
 import { SelectionBar } from "./selection-bar";
-import type { R2VideoAsset } from "./types";
+import type { R2VideoDocument } from "./types";
 import { Loading, Notice } from "./ui";
 import { VideoCard } from "./video-card";
 
@@ -37,7 +37,7 @@ import { VideoCard } from "./video-card";
  * `poster` and `uploadedAt` are left alone: both already read as optional
  * everywhere they're used.
  */
-const QUERY_ASSETS = `*[_type == "r2Video.asset" && !(_id in path("drafts.**"))] | order(uploadedAt desc){
+const QUERY_VIDEOS = `*[_type == "r2Video.asset" && !(_id in path("drafts.**"))] | order(uploadedAt desc){
 	_id,
 	_type,
 	"filename": coalesce(filename, ""),
@@ -53,22 +53,22 @@ const QUERY_ASSETS = `*[_type == "r2Video.asset" && !(_id in path("drafts.**"))]
 	"folderName": folder->name
 }`;
 
-export type LibraryAsset = R2VideoAsset & {
+export type LibraryVideo = R2VideoDocument & {
 	isUsed: boolean;
 	posterUrl?: string;
 	folderName?: string;
 };
 
-const matches = (asset: LibraryAsset, search: string) => {
+const matches = (video: LibraryVideo, search: string) => {
 	if (!search) {
 		return true;
 	}
 
 	const term = search.toLowerCase();
-	const folderName = asset.folderName ?? "";
+	const folderName = video.folderName ?? "";
 
 	return (
-		asset.filename.toLowerCase().includes(term) ||
+		video.filename.toLowerCase().includes(term) ||
 		folderName.toLowerCase().includes(term)
 	);
 };
@@ -80,38 +80,80 @@ const toggle = (list: string[], entry: string) => {
 		: [...list, entry];
 };
 
+/** What the library shows, still loading. */
+type Library = {
+	videos: Promise<LibraryVideo[]>;
+	folders: Promise<MediaFolder[]>;
+};
+
+type Props = {
+	library: Library;
+	onReload: () => void;
+};
+
 export const ToolVideoLibrary = () => {
 	const { config, client } = useR2VideoClient();
 
-	const [assets, setAssets] = useState<LibraryAsset[] | null>(null);
-	const [folders, setFolders] = useState<MediaFolder[]>([]);
+	const load = (): Library => ({
+		videos: client.fetch<LibraryVideo[]>(QUERY_VIDEOS),
+		folders: fetchFolders(client, config.folders.type),
+	});
+
+	const [library, setLibrary] = useState(load);
+
+	/**
+	 * Shows the new library once it has all arrived. If it fails, the current one
+	 * stays up, as replacing it with an error would stop an upload still running.
+	 */
+	const reload = async () => {
+		const next = load();
+
+		try {
+			await Promise.all([next.videos, next.folders]);
+			startTransition(() => setLibrary(next));
+		} catch (error) {
+			console.warn("Could not refresh the video library.", error);
+		}
+	};
+
+	return (
+		<Suspense
+			fallback={
+				<Box padding={5}>
+					<Loading>Loading library…</Loading>
+				</Box>
+			}
+		>
+			<VideoLibrary library={library} onReload={reload} />
+		</Suspense>
+	);
+};
+
+const VideoLibrary = ({ library, onReload }: Props) => {
+	const { client } = useR2VideoClient();
+	const videos = use(library.videos);
+	const folders = use(library.folders);
+
 	const [search, setSearch] = useState("");
 	const [folderId, setFolderId] = useState("");
 	const [isUploadOpen, setIsUploadOpen] = useState(false);
 	const [isOrphansOpen, setIsOrphansOpen] = useState(false);
 	const [droppedFiles, setDroppedFiles] = useState<File[]>([]);
 	const [detailingId, setDetailingId] = useState<string | null>(null);
-	const [deleting, setDeleting] = useState<LibraryAsset[] | null>(null);
-	const [replacing, setReplacing] = useState<LibraryAsset | null>(null);
+	const [deleting, setDeleting] = useState<LibraryVideo[] | null>(null);
+	const [replacing, setReplacing] = useState<LibraryVideo | null>(null);
 	const [filterKeys, setFilterKeys] = useState<string[]>([]);
 	const [selectedIds, setSelectedIds] = useState<string[]>([]);
 	const [isMoving, setIsMoving] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
-	const load = useCallback(() => {
-		client.fetch<LibraryAsset[]>(QUERY_ASSETS).then(setAssets);
-		fetchFolders(client, config.folders.type).then(setFolders);
-	}, [client, config.folders.type]);
-
-	useEffect(load, [load]);
-
 	// Videos per folder, so the sidebar can show counts the way the media
 	// library does
 	const counts = new Map<string, number>();
 
-	for (const asset of assets ?? []) {
-		if (asset.folder) {
-			const id = asset.folder._ref;
+	for (const video of videos) {
+		if (video.folder) {
+			const id = video.folder._ref;
 			counts.set(id, (counts.get(id) ?? 0) + 1);
 		}
 	}
@@ -124,7 +166,7 @@ export const ToolVideoLibrary = () => {
 	const paths = allPaths.filter((entry) => counts.has(entry.id));
 
 	// Looked up each render, so a save that reloads the library reaches it
-	const detailing = assets?.find((asset) => asset._id === detailingId) ?? null;
+	const detailing = videos.find((video) => video._id === detailingId) ?? null;
 
 	// Disabled while the upload dialog is open - that dialog owns drops from
 	// then on, and a surface underneath must not also react to them
@@ -141,18 +183,18 @@ export const ToolVideoLibrary = () => {
 	const closeUpload = () => {
 		setIsUploadOpen(false);
 		setDroppedFiles([]);
-		load();
+		onReload();
 	};
 
-	const visible = (assets ?? []).filter((asset) => {
+	const visible = videos.filter((video) => {
 		const inFolder =
-			!folderId || (asset.folder && asset.folder._ref === folderId);
+			!folderId || (video.folder && video.folder._ref === folderId);
 		return (
-			matches(asset, search) && inFolder && passesFilters(asset, filterKeys)
+			matches(video, search) && inFolder && passesFilters(video, filterKeys)
 		);
 	});
 
-	const selected = visible.filter((asset) => selectedIds.includes(asset._id));
+	const selected = visible.filter((video) => selectedIds.includes(video._id));
 
 	/** Files the selection into a folder, or out of one when given no id. */
 	const moveSelected = async (targetId: string) => {
@@ -161,18 +203,18 @@ export const ToolVideoLibrary = () => {
 
 		let transaction = client.transaction();
 
-		for (const asset of selected) {
+		for (const video of selected) {
 			transaction = targetId
-				? transaction.patch(asset._id, (patch) =>
+				? transaction.patch(video._id, (patch) =>
 						patch.set({ folder: { _type: "reference", _ref: targetId } }),
 					)
-				: transaction.patch(asset._id, (patch) => patch.unset(["folder"]));
+				: transaction.patch(video._id, (patch) => patch.unset(["folder"]));
 		}
 
 		try {
 			await transaction.commit();
 			setSelectedIds([]);
-			load();
+			onReload();
 		} catch (caught) {
 			setError(toMessage(caught));
 		}
@@ -189,7 +231,7 @@ export const ToolVideoLibrary = () => {
 				counts={counts}
 				folders={paths}
 				selectedId={folderId}
-				total={(assets ?? []).length}
+				total={videos.length}
 				onSelect={setFolderId}
 			/>
 
@@ -239,13 +281,7 @@ export const ToolVideoLibrary = () => {
 
 						{error && <Notice tone="critical">{error}</Notice>}
 
-						{assets === null && (
-							<Box padding={4}>
-								<Loading>Loading library…</Loading>
-							</Box>
-						)}
-
-						{assets !== null && visible.length === 0 && (
+						{visible.length === 0 && (
 							<Card padding={5} radius={2} tone="transparent">
 								<Text align="center" muted size={1}>
 									{search || folderId || filterKeys.length > 0
@@ -256,15 +292,15 @@ export const ToolVideoLibrary = () => {
 						)}
 
 						<Grid gridTemplateColumns={[1, 2, 3, 4]} gap={3}>
-							{visible.map((asset) => (
+							{visible.map((video) => (
 								<VideoCard
-									key={asset._id}
-									asset={asset}
+									key={video._id}
+									video={video}
 									isInFolderView={Boolean(folderId)}
-									isSelected={selectedIds.includes(asset._id)}
-									onOpen={() => setDetailingId(asset._id)}
+									isSelected={selectedIds.includes(video._id)}
+									onOpen={() => setDetailingId(video._id)}
 									onToggle={() =>
-										setSelectedIds((current) => toggle(current, asset._id))
+										setSelectedIds((current) => toggle(current, video._id))
 									}
 								/>
 							))}
@@ -278,23 +314,25 @@ export const ToolVideoLibrary = () => {
 			{isUploadOpen && (
 				<DialogUpload
 					folderId={folderId}
+					folders={library.folders}
 					initialFiles={droppedFiles}
 					onClose={closeUpload}
-					onUploaded={load}
+					onUploaded={onReload}
 				/>
 			)}
 
 			{isOrphansOpen && (
 				<DialogOrphans
-					onCleaned={load}
+					onCleaned={onReload}
 					onClose={() => setIsOrphansOpen(false)}
 				/>
 			)}
 
 			{detailing && (
 				<DialogDetails
-					asset={detailing}
-					onChanged={load}
+					video={detailing}
+					folderPaths={allPaths}
+					onChanged={onReload}
 					onDelete={() => {
 						// Hand off rather than stacking dialogs - the delete needs the
 						// whole surface for its usage list
@@ -312,22 +350,23 @@ export const ToolVideoLibrary = () => {
 			{replacing && (
 				<DialogUpload
 					folderId={replacing.folder?._ref ?? ""}
+					folders={library.folders}
 					replacing={replacing}
 					onClose={() => {
 						setReplacing(null);
-						load();
+						onReload();
 					}}
-					onUploaded={load}
+					onUploaded={onReload}
 				/>
 			)}
 
 			{deleting && (
 				<DialogDelete
-					assets={deleting}
+					videos={deleting}
 					onClose={() => setDeleting(null)}
 					onDeleted={() => {
 						setDeleting(null);
-						load();
+						onReload();
 					}}
 				/>
 			)}

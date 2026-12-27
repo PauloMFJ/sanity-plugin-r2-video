@@ -1,6 +1,7 @@
 type Env = {
 	BUCKET: R2Bucket;
-	UPLOAD_TOKEN: string;
+	SANITY_PROJECT_ID: string;
+	SANITY_DATASET: string;
 	ALLOWED_ORIGINS: string;
 };
 
@@ -37,10 +38,38 @@ const corsHeaders = (
 	};
 };
 
-/** Checks the `Authorization` header against the Worker's secret. */
-const isAuthorized = (request: Request, env: Env) => {
-	const header = request.headers.get("authorization");
-	return header === `Bearer ${env.UPLOAD_TOKEN}`;
+/**
+ * Whether the caller's Sanity login may add videos to the project, as the status
+ * to answer with. Sanity decides, by dry-running a create: it checks permission
+ * and writes nothing.
+ */
+const authorize = async (request: Request, env: Env) => {
+	const authorization = request.headers.get("authorization");
+	if (!authorization) return 401;
+
+	const response = await fetch(
+		`https://${env.SANITY_PROJECT_ID}.api.sanity.io/v2024-01-01/data/mutate/${env.SANITY_DATASET}?dryRun=true`,
+		{
+			method: "POST",
+			headers: { authorization, "content-type": "application/json" },
+			body: JSON.stringify({
+				mutations: [{ create: { _type: "r2Video.asset" } }],
+			}),
+		},
+	);
+
+	if (response.ok) return 200;
+
+	// Anything else is Sanity failing or a wrong project id, not a bad login
+	return response.status === 401 || response.status === 403
+		? response.status
+		: 502;
+};
+
+const REJECTIONS = {
+	401: "Not logged in to Sanity, or the login has expired.",
+	403: "This Sanity login can't add videos to the project.",
+	502: "Couldn't check the login with Sanity.",
 };
 
 /** Rejects traversal, absolute paths and anything that isn't an MP4. */
@@ -144,7 +173,7 @@ const deleteKeys = async (request: Request, env: Env, headers: HeadersInit) => {
  * - `GET /files` lists every key, paginated, for the orphan sweep.
  * - `DELETE /files` removes a batch of keys.
  */
-const fetch = async (request: Request, env: Env): Promise<Response> => {
+const handleRequest = async (request: Request, env: Env): Promise<Response> => {
 	const origin = request.headers.get("origin");
 
 	// Resolved before any rejection, because a browser can only read the reason
@@ -156,13 +185,15 @@ const fetch = async (request: Request, env: Env): Promise<Response> => {
 	}
 
 	// Both checked before anything reads the body, so an unauthorized caller
-	// never reaches the bucket
-	if (!isAllowedOrigin(origin, env)) {
+	// never reaches the bucket. Scripts send no origin, and need none: the login is
+	// what protects the bucket
+	if (origin && !isAllowedOrigin(origin, env)) {
 		return jsonResponse({ error: "Origin not allowed." }, 403, {});
 	}
 
-	if (!isAuthorized(request, env)) {
-		return jsonResponse({ error: "Unauthorized." }, 401, headers);
+	const status = await authorize(request, env);
+	if (status !== 200) {
+		return jsonResponse({ error: REJECTIONS[status] }, status, headers);
 	}
 
 	const { pathname } = new URL(request.url);
@@ -184,4 +215,4 @@ const fetch = async (request: Request, env: Env): Promise<Response> => {
 
 // Module Worker format: Cloudflare calls 'fetch' off the default export, so a
 // bare function here would deploy cleanly and fail on the first request
-export default { fetch };
+export default { fetch: handleRequest };

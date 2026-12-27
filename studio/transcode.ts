@@ -1,14 +1,11 @@
+import type { TranscodeMessage } from "./transcode.worker";
 import type {
 	TranscodedRendition,
-	TranscodeMessage,
 	TranscodeRequest,
-} from "./transcode.worker";
+	TranscodeResult,
+} from "./transcode-file";
 
-export type { TranscodedRendition };
-export type TranscodeResult = Omit<
-	Extract<TranscodeMessage, { type: "result" }>,
-	"type"
->;
+export type { TranscodedRendition, TranscodeResult };
 
 /**
  * Runs the whole ladder in a worker. Mediabunny does not move off the main

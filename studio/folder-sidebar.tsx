@@ -57,7 +57,7 @@ type Props = {
 
 /**
  * Folder list, shaped like the media library's own so the two tools read the
- * same way. Selecting one filters the grid; "All assets" clears the filter.
+ * same way. Selecting one filters the grid; "All videos" clears the filter.
  */
 export const FolderSidebar = ({
 	folders,
@@ -83,7 +83,7 @@ export const FolderSidebar = ({
 					<Row
 						count={total}
 						isSelected={!selectedId}
-						label="All assets"
+						label="All videos"
 						onSelect={() => onSelect("")}
 					/>
 
