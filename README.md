@@ -27,8 +27,8 @@ That means no encoding service, no per-minute bill, and no R2 credentials outsid
 
 ## Requirements
 
-- Sanity Studio v6, React 19, `@sanity/ui` v4 or v5, `@sanity/icons` v5 and `styled-components` v6
-- Node 20 or later
+- Sanity Studio v6 (6.27 or later) or v7, React 19.2.2 or later and `styled-components` v6
+- Node 22.12 or later
 - A Cloudflare account with R2 enabled
 - Chrome to upload from the Studio. Encoding needs WebCodecs h264, which Safari doesn't reliably provide, so the Studio checks for it and says so before anything encodes. Playback works everywhere.
 

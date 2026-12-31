@@ -1,6 +1,6 @@
 import { Box, Card, Checkbox, Stack, Text } from "@sanity/ui";
 import type { MouseEvent } from "react";
-import styled from "styled-components";
+import { styled } from "styled-components";
 import type { LibraryVideo } from "./tool-video-library";
 
 /**
